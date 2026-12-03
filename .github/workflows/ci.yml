@@ -1,0 +1,22 @@
+name: Auth Server
+
+on:
+  push:
+    branches: [development, master]
+  pull_request:
+    branches: [master]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check formatting
+        run: clang-format-18 --dry-run --Werror auth.cpp auth.hpp server.cpp server.hpp tests/auth_tests.cpp
+      - run: cmake -S . -B build -DBUILD_TESTING=ON
+      - run: cmake --build build --parallel
+      - run: ctest --test-dir build --output-on-failure
+      - run: python3 tests/udp_test.py ./build/auth_server
