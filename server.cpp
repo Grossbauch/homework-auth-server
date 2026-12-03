@@ -1,10 +1,12 @@
 #include <cerrno>
+#include <charconv>
 #include <cstddef>
 #include <exception>
 #include <iostream>
 
 #include <poll.h>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <variant>
 
@@ -41,50 +43,58 @@ UdpSession::Bytes string_to_bytes(std::string_view str)
     return bytes;
 }
 
-std::string process_command(std::string_view income)
+core::AuthStore::SessionId parse_session_id(std::string_view text)
 {
-    std::string answer{"not implemented\n"};
+    core::AuthStore::SessionId id{};
+    const auto end = text.data() + text.size();
+    const auto result = std::from_chars(text.data(), end, id);
+    if (result.ec != std::errc{} || result.ptr != end)
+    {
+        throw std::runtime_error("invalid session");
+    }
+    return id;
+}
+
+std::string process_command(core::AuthStore& auth, std::string_view income)
+{
     try
     {
-        Command command{income};
-        const auto vargs = command.GetArgs();
-        if (std::holds_alternative<args::Login>(vargs))
+        const Command command{income};
+        const auto& args = command.GetArgs();
+        if (const auto* login = std::get_if<args::Login>(&args))
         {
-            // TODO: обработайте команду login
-            [[maybe_unused]] const auto args = std::get<args::Login>(vargs);
+            const auto id = auth.Login(login->username, login->password);
+            return std::to_string(id) + '\n';
         }
-        else if (std::holds_alternative<args::Logout>(vargs))
+        if (const auto* logout = std::get_if<args::Logout>(&args))
         {
-            // TODO: обработайте команду logout
-            [[maybe_unused]] const auto args = std::get<args::Logout>(vargs);
+            auth.Logout(parse_session_id(logout->sessionId));
         }
-        else if (std::holds_alternative<args::Adduser>(vargs))
+        else if (const auto* add = std::get_if<args::Adduser>(&args))
         {
-            // TODO: обработайте команду adduser
-            [[maybe_unused]] const auto args = std::get<args::Adduser>(vargs);
+            auth.AddUser(parse_session_id(add->sessionId), add->username,
+                add->password);
         }
-        else if (std::holds_alternative<args::Deluser>(vargs))
+        else
         {
-            // TODO: обработайте команду deluser
-            [[maybe_unused]] const auto args = std::get<args::Deluser>(vargs);
+            const auto& del = std::get<args::Deluser>(args);
+            auth.DeleteUser(parse_session_id(del.sessionId), del.username);
         }
+        return "ok\n";
     }
     catch (const std::exception& err)
     {
-        answer = std::string("error: ") + err.what() + '\n';
+        return std::string("error: ") + err.what() + '\n';
     }
-    return answer;
 }
 
 } // namespace
 
-Server::Server(std::string_view adminUsername,
-    [[maybe_unused]] std::string_view adminPassword, const int port,
-    const std::atomic<bool>& running)
-    : running_(running), socket_(port), session_(socket_)
+Server::Server(std::string_view adminUsername, std::string_view adminPassword,
+    const int port, const std::atomic<bool>& running)
+    : running_(running), socket_(port), session_(socket_),
+      auth_(adminUsername, adminPassword)
 {
-    // TODO: добавьте администратора с именем и паролем
-    // из параметров конструктора
     std::cout << "Add administrator user '" << adminUsername << "/***'\n";
     std::cout << "Listening on port " << port << '\n';
 }
@@ -123,7 +133,7 @@ void Server::ProcessIncome()
     {
         const auto incomeRaw{session_.Receive()};
         const auto income{bytes_to_string(incomeRaw)};
-        const auto outcome{process_command(income)};
+        const auto outcome{process_command(auth_, income)};
         auto outcomeRaw{string_to_bytes(outcome)};
         session_.Reply(outcomeRaw);
     }

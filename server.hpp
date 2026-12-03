@@ -3,6 +3,7 @@
 #include <atomic>
 #include <string_view>
 
+#include "auth.hpp"
 #include "udp_session.hpp"
 #include "udp_socket.hpp"
 
@@ -26,6 +27,7 @@ private:
     const std::atomic<bool>& running_;
     UdpSocket socket_;
     UdpSession session_;
+    core::AuthStore auth_;
 };
 
 } // namespace server

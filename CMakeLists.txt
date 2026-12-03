@@ -24,3 +24,10 @@ target_sources(auth_server PRIVATE
   udp_socket.cpp
   udp_socket.hpp
 )
+
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(auth_tests tests/auth_tests.cpp auth.cpp)
+  target_include_directories(auth_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  add_test(NAME auth_tests COMMAND auth_tests)
+endif()
